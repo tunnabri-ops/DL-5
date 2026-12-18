@@ -1,0 +1,20 @@
+{
+  "comment": "Example of the .dl5/jobs.json queue format. Real queues are created with: node src/cli.js add <url>",
+  "jobs": [
+    {
+      "id": "a1b2c3d4e5f6",
+      "url": "https://example.com/releases/big-file.zip",
+      "filename": "big-file.zip",
+      "directory": "/home/you/Downloads",
+      "connections": 16,
+      "priority": 2,
+      "sha256": null,
+      "status": "queued",
+      "size": null,
+      "downloaded": 0,
+      "error": null,
+      "createdAt": "2026-12-18T15:05:00.000Z",
+      "updatedAt": "2026-12-18T15:05:00.000Z"
+    }
+  ]
+}
