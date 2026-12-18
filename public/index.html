@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DL-5 — download queue</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #2563eb; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 860px; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { opacity: .75; margin: 0 0 20px; }
+  form { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; margin-bottom: 20px; }
+  input, button { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .job { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .job header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .name { font-weight: 600; word-break: break-all; }
+  .meta { opacity: .75; font-size: 13px; word-break: break-all; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); margin: 10px 0 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  .actions { display: flex; gap: 8px; }
+  .actions button { padding: 5px 12px; font-size: 13px; }
+  .error { color: #dc2626; font-size: 13px; }
+  #empty { opacity: .7; }
+  @media (max-width: 560px) { form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>DL-5</h1>
+<p class="sub">Segmented downloads with crash-safe resume. This page talks only to your own machine.</p>
+
+<form id="add">
+  <input id="url" type="url" required placeholder="https://example.com/big-file.zip" aria-label="Download URL">
+  <input id="connections" type="number" min="1" max="32" value="8" aria-label="Connections">
+  <button class="primary" type="submit">Add to queue</button>
+</form>
+
+<div id="jobs"></div>
+<p id="empty" hidden>Queue is empty. Add a URL above.</p>
+
+<script>
+const jobsEl = document.getElementById('jobs');
+const emptyEl = document.getElementById('empty');
+
+function bytes(n) {
+  if (n === null || n === undefined) return 'unknown size';
+  if (n < 1000) return n + ' B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = n, unit = 'B';
+  for (const next of units) { if (value < 1000) break; value /= 1000; unit = next; }
+  return (value >= 100 ? value.toFixed(0) : value.toFixed(1)) + ' ' + unit;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.status);
+  return data;
+}
+
+function render(jobs) {
+  emptyEl.hidden = jobs.length > 0;
+  jobsEl.replaceChildren(...jobs.map((job) => {
+    const card = document.createElement('section');
+    card.className = 'job';
+    const percent = job.size ? Math.min(100, Math.floor((job.downloaded || 0) / job.size * 100)) : 0;
+
+    const header = document.createElement('header');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = job.filename;
+    const status = document.createElement('span');
+    status.className = 'meta';
+    status.textContent = job.status + ' · ' + bytes(job.downloaded || 0) + ' / ' + bytes(job.size) +
+      (job.size ? ' · ' + percent + '%' : '') + ' · ' + job.connections + ' connections';
+    header.append(name, status);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = job.url;
+
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('i');
+    fill.style.width = percent + '%';
+    bar.append(fill);
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const addButton = (label, action) => {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.addEventListener('click', async () => {
+        try { await action(); } catch (error) { alert(error.message); }
+        refresh();
+      });
+      actions.append(button);
+    };
+    if (job.status !== 'downloading' && job.status !== 'done') {
+      addButton(job.status === 'paused' || job.status === 'error' ? 'Resume' : 'Start',
+        () => api('/api/jobs/' + job.id + '/start', { method: 'POST' }));
+    }
+    if (job.status === 'downloading') {
+      addButton('Pause', () => api('/api/jobs/' + job.id + '/pause', { method: 'POST' }));
+    }
+    if (job.status !== 'downloading') {
+      addButton('Remove', () => api('/api/jobs/' + job.id, { method: 'DELETE' }));
+    }
+
+    card.append(header, meta, bar, actions);
+    if (job.error) {
+      const error = document.createElement('p');
+      error.className = 'error';
+      error.textContent = job.error;
+      card.append(error);
+    }
+    return card;
+  }));
+}
+
+async function refresh() {
+  try {
+    const data = await api('/api/jobs');
+    render(data.jobs);
+  } catch { /* server went away; keep the last view */ }
+}
+
+document.getElementById('add').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const url = document.getElementById('url');
+  try {
+    await api('/api/jobs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        url: url.value,
+        connections: Number(document.getElementById('connections').value) || 8,
+      }),
+    });
+    url.value = '';
+  } catch (error) {
+    alert(error.message);
+  }
+  refresh();
+});
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
