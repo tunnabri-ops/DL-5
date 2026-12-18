@@ -1,0 +1,10 @@
+{
+  "name": "dl-5",
+  "version": "1.0.0",
+  "description": "Segmented downloads with crash-safe resume: up to 32 parallel connections, a queue, a local studio, CLI and MCP server. Zero dependencies.",
+  "license": "MIT",
+  "bin": { "dl5": "src/cli.js" },
+  "scripts": { "start": "node src/cli.js serve", "test": "node --test" },
+  "engines": { "node": ">=18" },
+  "keywords": ["download-manager", "segmented-download", "resume", "range-requests", "queue", "mcp", "ai-agents", "zero-dependency"]
+}
